@@ -1,5 +1,10 @@
 Free gain-staging utility for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
+### v1.7.0
+- **DC filter switch:** click the title (GAIN) and use the new menu entry "DC filter (5 Hz)". On (default) keeps the sound of earlier versions. Off: at 0 dB with Low and High Cut off the signal passes through bit-identically, useful when the plug-in sits on the master chain
+- **Fix:** with a saved gain of, say, -24 dB the first milliseconds after loading were up to 24 dB too loud; the gain now starts at its saved value
+- **Fix:** NaN or Inf at the input no longer poisons the plug-in permanently (it was silent until a restart or Erase). Such samples are now treated as silence
+
 ### v1.6.0
 - **Frame:** the orange frame is now 4 px wide and follows the rounded bottom corners of the macOS window, so the gap at the bottom left is gone. The resize grip stays visible on top of it
 

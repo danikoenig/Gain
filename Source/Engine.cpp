@@ -71,6 +71,7 @@ void GainEngine::reset()
     }
     for (int c = 0; c < maxChannels; ++c) { peakLin[c] = 0.0f; peakHold[c] = 0.0; }
     calActive = false; calProgress = 0.0f;
+    primed = false;
 }
 
 float GainEngine::truePeakSample (float* hist, int& idx, float x)
@@ -113,6 +114,15 @@ void GainEngine::process (float* const* data, int numCh, int n, const GainParams
 
     float blockPeak[maxChannels] = {};
     const float monoTarget = (p.mono && numCh == 2) ? 1.0f : 0.0f;
+    const float dcTarget = p.dcFilter ? 1.0f : 0.0f;
+
+    // Erster Block nach prepare: nicht von den Startwerten (0 dB) zum gespeicherten Gain gleiten, sonst kommt kurz ein Pegelstoss
+    if (! primed)
+    {
+        gainLin = gainTarget; monoMix = monoTarget; dcMix = dcTarget;
+        for (int k = 0; k < 3; ++k) { lcGain[k] = lcT[k]; hcGain[k] = hcT[k]; }
+        primed = true;
+    }
 
     for (int i = 0; i < n; ++i)
     {
@@ -123,17 +133,21 @@ void GainEngine::process (float* const* data, int numCh, int n, const GainParams
         }
         gainLin += (gainTarget - gainLin) * kGain;
         monoMix += (monoTarget - monoMix) * kRamp;
+        dcMix += (dcTarget - dcMix) * kRamp;
+        if (dcTarget == 0.0f && dcMix < 1.0e-5f) dcMix = 0.0f;   // ganz aus: exakt 0, damit das Signal bit-identisch durchgeht
+        if (dcTarget == 1.0f && dcMix > 0.99999f) dcMix = 1.0f;
 
         float zc[maxChannels] = {};
         for (int c = 0; c < numCh; ++c)
         {
             auto& s = ch[c];
             float x = data[c][i];
+            if (! std::isfinite (x)) x = 0.0f;   // NaN/Inf wuerde die Filterzustaende dauerhaft vergiften
 
             // DC-Offset immer entfernen
             const double dc = (double) x - s.dcX1 + dcR * s.dcY1;
             s.dcX1 = x; s.dcY1 = dc;
-            x = (float) dc;
+            x = x + dcMix * ((float) dc - x);   // dcMix 0 = Filter aus (laeuft im Hintergrund weiter, kein Klick beim Umschalten)
 
             // Low-Cut
             const float l25 = s.lc25.process (x), l100 = s.lc100.process (x);

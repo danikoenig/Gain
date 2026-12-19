@@ -198,6 +198,31 @@ int main()
         std::printf ("      L rms %.1f peak %.1f | R rms %.1f peak %.1f\n", e.rmsDbCh[0].load(), e.peakDbCh[0].load(), e.rmsDbCh[1].load(), e.peakDbCh[1].load());
         CHECK (std::abs (e.rmsDbCh[0].load() - e.rmsDbCh[1].load() - 20.0f) < 0.5f && e.peakDbCh[0].load() > e.rmsDbCh[0].load(), "per-channel meters");
     }
+    { // DC-Filter aus: bei 0 dB, Filter aus ist das Signal bit-identisch
+        GainEngine e; e.prepare (fs); GainParams q; q.dcFilter = false;
+        auto in = sine (fs, 20, 0.5, 96000, 0.1);
+        auto out = run (e, in, q);
+        int diff = 0; for (size_t i = 0; i < in.size(); ++i) if (in[i] != out[i]) ++diff;
+        CHECK (diff == 0, "DC filter off: bit-identical at 0 dB");
+        GainEngine e2; e2.prepare (fs); GainParams q2;
+        auto out2 = run (e2, in, q2);
+        double mean = 0; for (size_t i = 48000; i < out2.size(); ++i) mean += out2[i]; mean /= (out2.size() - 48000);
+        CHECK (std::abs (mean) < 1e-3, "DC filter on (default): DC removed");
+    }
+    { // NaN am Eingang vergiftet den Zustand nicht
+        GainEngine e; e.prepare (fs); GainParams q;
+        auto in = sine (fs, 1000, 0.3, 48000); in[1000] = std::nanf (""); in[2000] = INFINITY;
+        auto out = run (e, in, q);
+        int bad = 0; for (float v : out) if (! std::isfinite (v)) ++bad;
+        CHECK (bad == 0, "NaN/Inf input does not poison the engine");
+    }
+    { // Frische Instanz mit gespeichertem Gain: kein Pegelstoss am Start
+        GainEngine e; e.prepare (fs); GainParams q; q.gainDb = -24.0f;
+        auto in = sine (fs, 1000, 0.5, 4800);
+        auto out = run (e, in, q);
+        float pk = 0; for (size_t i = 0; i < 480; ++i) pk = std::max (pk, std::abs (out[i]));
+        CHECK (pk < 0.5f * 0.0631f * 1.05f, "no level burst at start with saved gain");
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

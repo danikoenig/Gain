@@ -106,10 +106,25 @@ void GainEditor::showThemeMenu()
     for (int i = 0; i < names.size(); ++i)
         m.addItem (i + 1, names[i], true, i == themeIndex);
 
+    const bool dcOn = processor.apvts.getRawParameterValue (ParamID::dcFilter)->load() > 0.5f;
+    m.addSeparator();
+    m.addSectionHeader ("Signal");
+    m.addItem (1000, "DC filter (5 Hz)", true, dcOn);
+
     m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (R (110, 10, 140, 48))).withMinimumWidth (180),
                      [safe = Component::SafePointer<GainEditor> (this)] (int result)
     {
         if (safe == nullptr || result <= 0) return;
+        if (result == 1000)
+        {
+            if (auto* par = safe->processor.apvts.getParameter (ParamID::dcFilter))
+            {
+                par->beginChangeGesture();
+                par->setValueNotifyingHost (par->getValue() > 0.5f ? 0.0f : 1.0f);
+                par->endChangeGesture();
+            }
+            return;
+        }
         if (auto* par = safe->processor.apvts.getParameter (ParamID::theme))
         {
             par->beginChangeGesture();

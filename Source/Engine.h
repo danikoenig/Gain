@@ -29,6 +29,7 @@ struct GainParams
     int   highCut  = 0;       // 0 = aus, 1 = 18 kHz, 2 = 10 kHz
     float targetDb = -18.0f;  // Zielpegel (RMS in dBFS) fuer Calibration und Farben
     bool  mono     = false;   // Stereo -> Mono ((L+R)/2), nach den Filtern, vor Messung und Gain
+    bool  dcFilter = true;    // DC-Filter (1. Ordnung, 5 Hz) im Signalweg; aus = Gain ist bei 0 dB bit-identisch (nach 4 ms Ueberblendung)
 };
 
 class GainEngine
@@ -99,7 +100,8 @@ private:
 
     Channel ch[maxChannels];
     float lcGain[3] = { 1, 0, 0 }, hcGain[3] = { 1, 0, 0 };
-    float gainLin = 1.0f, monoMix = 0.0f;
+    float gainLin = 1.0f, monoMix = 0.0f, dcMix = 1.0f;
+    bool  primed = false;   // erster Block nach prepare: Glaettungswerte direkt auf die Zielwerte setzen (kein Einschwingen von 0 dB)
 
     // Peak-Anzeige mit Halten und Abfall
     float peakLin[maxChannels] = {};

@@ -28,6 +28,9 @@ AudioProcessorValueTreeState::ParameterLayout GainProcessor::createLayout()
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::theme, 1 }, "Theme",
                     StringArray { "Init", "Light Gray", "Dark", "Colorblind" }, 0));
 
+    // DC-Filter im Signalweg (5 Hz). Standard an, wie in allen frueheren Versionen
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::dcFilter, 1 }, "DC Filter", true));
+
     return { p.begin(), p.end() };
 }
 
@@ -41,6 +44,7 @@ GainProcessor::GainProcessor()
     pHigh   = apvts.getRawParameterValue (ParamID::highCut);
     pTarget = apvts.getRawParameterValue (ParamID::target);
     pMono   = apvts.getRawParameterValue (ParamID::mono);
+    pDc     = apvts.getRawParameterValue (ParamID::dcFilter);
 }
 
 bool GainProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -66,6 +70,7 @@ void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     p.highCut  = (int) pHigh->load();
     p.targetDb = pTarget->load();
     p.mono     = pMono->load() > 0.5f;
+    p.dcFilter = pDc->load() > 0.5f;
 
     engine.process (buffer.getArrayOfWritePointers(), jmin (buffer.getNumChannels(), getTotalNumInputChannels()),
                     buffer.getNumSamples(), p);
