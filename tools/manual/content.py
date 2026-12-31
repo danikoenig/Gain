@@ -40,6 +40,13 @@ CONTENT = {
     ("NO SIGNAL", "Shown when there was no signal to measure. Nothing changes."),
     ("PEAK LIMIT", "The gain is limited so the true peak stays below -3 dBFS. The average level then stays under the target. It happens with very peaky material such as drum loops."),
   ]),
+  ("#35d0e0", "DUCK (sidechain)", [
+    ("DUCK", "Click the DUCK pill to switch ducking on or off. Right-click it (or Alt-click) for DEPTH, THRESHOLD and RELEASE. It is off by default."),
+    ("How it works", "Route a kick (or any sound) to the sidechain input of Gain. While it is above the threshold the volume of the track is lowered by the depth, then it comes back with the release time. It is a plain volume duck, no compressor. There is no latency."),
+    ("Ring", "A thin cyan ring inside the knob shows the gain reduction. It fills up to the full depth and falls back with the release."),
+    ("Routing", "In Ableton Live and Bitwig the plugin gets a sidechain selector (VST3 and AU): pick the track with the kick there. Without a sidechain signal nothing happens."),
+    ("Meter", "The meter and CALIBRATE measure before the duck, so the kick does not move the display or the calibration."),
+  ]),
   ("#e0a800", "METER AND TARGET", [
     ("Bars", "Two bars, left and right. The meter shows the level after the gain, so it moves when you turn the knob."),
     ("Scale", "In dB relative to the target (0 = triangle). In True Peak mode the scale is absolute in dBFS. The thin line at the top is 0 dBFS."),
@@ -65,10 +72,11 @@ CONTENT = {
    ("Compressor input", "Set the triangle to -18 (or -14 for a Studer feel), calibrate, then add the compressor and set its threshold."),
    ("Mono check", "Switch MONO on and watch the level. A big drop means phase problems."),
    ("Clean low end", "LOW CUT 25 Hz removes sub rumble that eats headroom, then calibrate again."),
+   ("Kick ducking", "Put Gain at the end of the bass track, route the kick to its sidechain, switch DUCK on. Set the threshold so only the kick triggers it, depth 6 to 10 dB, release to taste."),
  ],
  "tips": [
    "Gain measures RMS (the average level), not the loudest peak. Use True Peak to check headroom.",
-   "A DC filter (5 Hz) is always on. It cannot be switched off.",
+   "A DC filter (5 Hz) is on by default. Click the header and choose DC filter to switch it off.",
    "All settings can be automated. The sweet spot and the theme are saved with the project.",
    "You can resize the window. It keeps its shape.",
  ],
@@ -105,6 +113,13 @@ CONTENT = {
     ("NO SIGNAL", "Erscheint, wenn kein Signal zum Messen da war. Es ändert sich nichts."),
     ("PEAK LIMIT", "Der Gain wird begrenzt, damit der True Peak unter -3 dBFS bleibt. Der durchschnittliche Pegel bleibt dann unter dem Ziel. Das passiert bei sehr spitzem Material wie Drum-Loops."),
   ]),
+  ("#35d0e0", "DUCK (Sidechain)", [
+    ("DUCK", "Klick auf die DUCK-Taste schaltet das Ducking ein oder aus. Rechtsklick (oder Alt-Klick) öffnet DEPTH, THRESHOLD und RELEASE. Standardmässig ist es aus."),
+    ("So funktioniert es", "Leite einen Kick (oder einen anderen Sound) an den Sidechain-Eingang von Gain. Solange er über der Schwelle liegt, wird die Lautstärke der Spur um die Tiefe abgesenkt und kommt dann mit der Release-Zeit zurück. Es ist ein einfaches Lautstärke-Ducking, kein Kompressor. Es gibt keine Latenz."),
+    ("Ring", "Ein dünner Cyan-Ring innerhalb des Knopfs zeigt die Gain Reduction. Er füllt sich bis zur vollen Tiefe und fällt mit dem Release zurück."),
+    ("Routing", "In Ableton Live und Bitwig bekommt das Plugin eine Sidechain-Auswahl (VST3 und AU): dort die Spur mit dem Kick wählen. Ohne Sidechain-Signal passiert nichts."),
+    ("Meter", "Meter und CALIBRATE messen vor dem Duck, der Kick bewegt also weder die Anzeige noch die Calibration."),
+  ]),
   ("#e0a800", "METER UND ZIEL", [
     ("Balken", "Zwei Balken, links und rechts. Das Meter zeigt den Pegel nach dem Gain und bewegt sich also, wenn du am Knopf drehst."),
     ("Skala", "In dB relativ zum Ziel (0 = Dreieck). Im True-Peak-Modus ist die Skala absolut in dBFS. Die feine Linie oben ist 0 dBFS."),
@@ -130,10 +145,11 @@ CONTENT = {
    ("Kompressor-Eingang", "Dreieck auf -18 (oder -14 für Studer-Gefühl), kalibrieren, dann den Kompressor einfügen und den Threshold einstellen."),
    ("Mono-Check", "MONO einschalten und den Pegel beobachten. Ein grosser Abfall deutet auf Phasenprobleme."),
    ("Sauberer Bass", "LOW CUT 25 Hz entfernt Sub-Rumpeln, das Headroom frisst, danach noch einmal kalibrieren."),
+   ("Kick-Ducking", "Gain ans Ende der Bass-Spur setzen, den Kick an den Sidechain leiten, DUCK einschalten. Threshold so einstellen, dass nur der Kick auslöst, Depth 6 bis 10 dB, Release nach Geschmack."),
  ],
  "tips": [
    "Gain misst RMS (den durchschnittlichen Pegel), nicht die lauteste Spitze. Mit True Peak prüfst du den Headroom.",
-   "Ein DC-Filter (5 Hz) ist immer an. Er lässt sich nicht ausschalten.",
+   "Ein DC-Filter (5 Hz) ist standardmässig an. Klick auf die Kopfzeile und DC filter wählen, um ihn auszuschalten.",
    "Alle Einstellungen lassen sich automatisieren. Sweet Spot und Theme werden mit dem Projekt gespeichert.",
    "Das Fenster lässt sich in der Grösse ändern und behält seine Form.",
  ],

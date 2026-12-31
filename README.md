@@ -7,7 +7,8 @@ Kleines Gain-Staging-Utility fuer den Kanalanfang (macOS Apple Silicon, VST3, Au
 - Grosser Gain-Knopf, +/-35 dB
 - Meter: zwei Balken (links/rechts) mit RMS und True Peak uebereinander, Skala in dB relativ zum Ziel, Zielpegel per Dreieck, Farben blau / gruen / gelb / rot
 - Calibration: 5 Sekunden zuhoeren, Gain auf den Zielpegel setzen (Messung nach den Filtern)
-- Mono-Schalter ((L+R)/2), Low Cut (aus / 25 / 100 Hz), High Cut (aus / 18 kHz / 10 kHz), DC-Offset immer entfernt
+- Mono-Schalter ((L+R)/2), Low Cut (aus / 25 / 100 Hz), High Cut (aus / 18 kHz / 10 kHz), DC-Filter (5 Hz, schaltbar im Header-Menü)
+- Sidechain-Ducking: Eingang für einen Kick, senkt die Lautstärke um Depth ab (Threshold, Release), zweiter Ring am Knob zeigt die Gain Reduction
 
 Installation: siehe INSTALL.txt. Build: GitHub Actions (siehe .github/workflows/build.yml).
 

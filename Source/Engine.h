@@ -29,6 +29,10 @@ struct GainParams
     int   highCut  = 0;       // 0 = aus, 1 = 18 kHz, 2 = 10 kHz
     float targetDb = -18.0f;  // Zielpegel (RMS in dBFS) fuer Calibration und Farben
     bool  mono     = false;   // Stereo -> Mono ((L+R)/2), nach den Filtern, vor Messung und Gain
+    bool  duck = false;          // Sidechain-Ducking (Lautstaerke folgt dem Sidechain-Eingang)
+    float duckDepthDb = 8.0f;    // maximale Absenkung in dB (positiv)
+    float duckThreshDb = -30.0f; // Schwelle am Sidechain-Eingang (dBFS)
+    float duckReleaseMs = 160.0f;// Rueckkehr zum vollen Pegel
     bool  dcFilter = true;    // DC-Filter (1. Ordnung, 5 Hz) im Signalweg; aus = Gain ist bei 0 dB bit-identisch (nach 4 ms Ueberblendung)
 };
 
@@ -39,7 +43,9 @@ public:
 
     void prepare (double sampleRate);
     void reset();
-    void process (float* const* channels, int numChannels, int numSamples, const GainParams& p);
+    // sidechain: optionaler zweiter Eingang (nur gelesen), numSc = Anzahl Kanaele (0 = keiner angeschlossen)
+    void process (float* const* channels, int numChannels, int numSamples, const GainParams& p,
+                  const float* const* sidechain = nullptr, int numSc = 0);
 
     // Calibration
     void startCalibration()  { calRequest = true; }
@@ -60,6 +66,7 @@ public:
     std::atomic<float> rmsDb { -100.0f }, peakDb { -100.0f };            // beide Kanaele zusammen
     std::atomic<float> rmsDbCh[2] = { { -100.0f }, { -100.0f } };      // je Kanal (links / rechts)
     std::atomic<float> peakDbCh[2] = { { -100.0f }, { -100.0f } };
+    std::atomic<float> duckGrDb { 0.0f };   // aktuelle Absenkung durch das Ducking in dB (>= 0), fuer die Anzeige
 
 private:
     struct Biquad
@@ -100,6 +107,9 @@ private:
 
     Channel ch[maxChannels];
     float lcGain[3] = { 1, 0, 0 }, hcGain[3] = { 1, 0, 0 };
+    // Ducking: Spitzenpegel-Folger am Sidechain, daraus die Absenkung, weich geglaettet
+    float duckEnv = 0.0f, duckGainLin = 1.0f, duckAmt = 0.0f;
+    float kDuckAtt = 0.1f, kEnvAtt = 0.1f, kEnvRel = 0.01f;
     float gainLin = 1.0f, monoMix = 0.0f, dcMix = 1.0f;
     bool  primed = false;   // erster Block nach prepare: Glaettungswerte direkt auf die Zielwerte setzen (kein Einschwingen von 0 dB)
 

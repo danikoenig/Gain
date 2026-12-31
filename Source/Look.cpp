@@ -84,6 +84,27 @@ void GainLookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h,
         g.strokePath (val, PathStrokeType (lineW, PathStrokeType::curved, PathStrokeType::rounded));
     }
 
+    // Ducking: zweiter, duennerer Ring innen zeigt die aktuelle Absenkung (waechst von links im Uhrzeigersinn)
+    if ((bool) s.getProperties().getWithDefault ("duckOn", false))
+    {
+        const float frac = jlimit (0.0f, 1.0f, (float) (double) s.getProperties().getWithDefault ("duckFrac", 0.0));
+        const float dR = arcR - lineW * 1.1f, dW = jmax (2.5f, lineW * 0.34f);   // innen, zwischen Gain-Ring und Knob-Koerper
+        const Colour dc = GainColours::duckColour (*theme);
+        Path dtrack;
+        dtrack.addCentredArc (c.x, c.y, dR, dR, 0.0f, startAngle, endAngle, true);
+        g.setColour (dc.withAlpha (0.16f));
+        g.strokePath (dtrack, PathStrokeType (dW, PathStrokeType::curved, PathStrokeType::rounded));
+        if (frac > 0.004f)
+        {
+            Path dval;
+            dval.addCentredArc (c.x, c.y, dR, dR, 0.0f, startAngle, startAngle + frac * (endAngle - startAngle), true);
+            g.setColour (dc.withAlpha (0.22f + 0.2f * frac));
+            g.strokePath (dval, PathStrokeType (dW * 1.9f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (dc);
+            g.strokePath (dval, PathStrokeType (dW, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+    }
+
     // Sweet Spot der letzten Calibration: kleine Marke auf dem Ring
     {
         const float sweet = (float) (double) s.getProperties().getWithDefault ("sweet", -1000.0);
@@ -146,8 +167,20 @@ void GainLookAndFeel::drawButtonBackground (Graphics& g, Button& b, const Colour
     const float progress = (float) (double) b.getProperties().getWithDefault ("progress", 0.0);
     const Colour col = Colour::fromString (b.getProperties().getWithDefault ("tint", blue.toString()).toString());
 
+    const bool pill = (bool) b.getProperties().getWithDefault ("pill", false);
     g.setColour (down ? btnHover.brighter (0.15f) : highlighted ? btnHover : btn);
-    g.fillRoundedRectangle (r, rad);
+    g.fillRoundedRectangle (r, pill ? jmin (rad + 4.0f, r.getHeight() * 0.5f) : rad);
+    if (pill)
+    {
+        if (active)
+        {
+            g.setColour (col.withAlpha (0.16f));
+            g.fillRoundedRectangle (r, jmin (rad + 4.0f, r.getHeight() * 0.5f));
+        }
+        g.setColour (active ? col : cardBorder.brighter (0.15f));
+        g.drawRoundedRectangle (r, jmin (rad + 4.0f, r.getHeight() * 0.5f), 1.2f);
+        return;
+    }
     if (active)
     {
         g.setColour (col.withAlpha (0.14f));
@@ -167,6 +200,13 @@ void GainLookAndFeel::drawButtonText (Graphics& g, TextButton& b, bool, bool)
     GAIN_LOCALS (*theme);
     auto r = b.getLocalBounds().toFloat();
     const bool active = (bool) b.getProperties().getWithDefault ("active", false);
+    if ((bool) b.getProperties().getWithDefault ("pill", false))
+    {
+        g.setColour (active ? btnText : btnTextDim.interpolatedWith (btnText, 0.35f));
+        g.setFont (gainFont (*theme, 10.5f * (float) b.getHeight() / 26.0f, true));
+        g.drawText (b.getButtonText(), r, Justification::centred);
+        return;
+    }
     const float s = (float) b.getHeight() / 44.0f;
     const auto label = b.getProperties().getWithDefault ("label", "").toString();
     const auto state = b.getProperties().getWithDefault ("state", "").toString();

@@ -14,6 +14,10 @@ namespace ParamID
     inline constexpr const char* meterMode = "metermode";
     inline constexpr const char* theme   = "theme";
     inline constexpr const char* dcFilter = "dcfilter";
+    inline constexpr const char* duck        = "duck";
+    inline constexpr const char* duckDepth   = "duckdepth";
+    inline constexpr const char* duckThresh  = "duckthresh";
+    inline constexpr const char* duckRelease = "duckrelease";
 }
 
 class GainProcessor : public juce::AudioProcessor, private juce::AsyncUpdater, private juce::Timer
@@ -60,6 +64,8 @@ private:
     GainEngine engine;
     std::atomic<float>* pGain = nullptr; std::atomic<float>* pLow = nullptr;
     std::atomic<float>* pHigh = nullptr; std::atomic<float>* pTarget = nullptr; std::atomic<float>* pMono = nullptr; std::atomic<float>* pDc = nullptr;
+    std::atomic<float>* pDuck = nullptr; std::atomic<float>* pDuckDepth = nullptr;
+    std::atomic<float>* pDuckThresh = nullptr; std::atomic<float>* pDuckRelease = nullptr;
 
     // Animation: Gain-Knob dreht sich nach der Calibration zum neuen Wert
     std::atomic<float> pendingGainDb { 0.0f };

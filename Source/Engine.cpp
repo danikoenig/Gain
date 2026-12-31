@@ -36,6 +36,9 @@ void GainEngine::prepare (double sampleRate)
     dcR = std::exp (-2.0 * kPi * 5.0 / fs);                 // DC-Filter: 1. Ordnung, 5 Hz
     kRamp = (float) (1.0 - std::exp (-1.0 / (0.004 * fs)));  // 4 ms: Filter ein/aus ohne Klick
     kGain = (float) (1.0 - std::exp (-1.0 / (0.020 * fs)));  // 20 ms Gain-Glaettung
+    kEnvAtt  = (float) (1.0 - std::exp (-1.0 / (0.0003 * fs)));   // Detektor: 0.3 ms Anstieg
+    kEnvRel  = (float) (1.0 - std::exp (-1.0 / (0.006 * fs)));    // Detektor: 6 ms Abfall (glaettet die Wellenform)
+    kDuckAtt = (float) (1.0 - std::exp (-1.0 / (0.002 * fs)));    // Absenkung: 2 ms (kein Klick, trifft den Kick sauber)
     kRms = 1.0 - std::exp (-1.0 / (0.300 * fs));             // RMS-Anzeige: Zeitkonstante 300 ms (ruhig, ca. 900 ms bis fast voll)
 
     for (int ph = 0; ph < 3; ++ph)
@@ -72,6 +75,7 @@ void GainEngine::reset()
     for (int c = 0; c < maxChannels; ++c) { peakLin[c] = 0.0f; peakHold[c] = 0.0; }
     calActive = false; calProgress = 0.0f;
     primed = false;
+    duckEnv = 0.0f; duckGainLin = 1.0f; duckAmt = 0.0f; duckGrDb = 0.0f;
 }
 
 float GainEngine::truePeakSample (float* hist, int& idx, float x)
@@ -89,7 +93,8 @@ float GainEngine::truePeakSample (float* hist, int& idx, float x)
     return pk;
 }
 
-void GainEngine::process (float* const* data, int numCh, int n, const GainParams& p)
+void GainEngine::process (float* const* data, int numCh, int n, const GainParams& p,
+                          const float* const* sc, int numSc)
 {
     numCh = std::min (numCh, (int) maxChannels);
     if (numCh <= 0 || n <= 0) return;
@@ -124,8 +129,38 @@ void GainEngine::process (float* const* data, int numCh, int n, const GainParams
         primed = true;
     }
 
+    // Ducking: Release als Zeitkonstante, Schwelle und Tiefe
+    const bool duckOn = p.duck && sc != nullptr && numSc > 0;
+    const float depth = std::max (0.0f, std::min (40.0f, p.duckDepthDb));
+    const float kDuckRel = (float) (1.0 - std::exp (-1.0 / (0.001 * std::max (5.0f, p.duckReleaseMs) * fs)));
+    const float thr = p.duckThreshDb, kneeDb = 6.0f;
+    if (! p.duck) duckEnv = 0.0f;   // Detektor frisch, wenn man Ducking wieder einschaltet
+    float grMax = 0.0f;
+
     for (int i = 0; i < n; ++i)
     {
+        // Detektor am Sidechain
+        float det = 0.0f;
+        if (duckOn)
+            for (int c = 0; c < numSc; ++c)
+            {
+                const float v = std::abs (sc[c][i]);
+                if (std::isfinite (v)) det = std::max (det, v);
+            }
+        duckEnv += (det - duckEnv) * (det > duckEnv ? kEnvAtt : kEnvRel);
+        float amt = 0.0f;   // 0..1: wie weit ueber der Schwelle (weiches Knie ueber 6 dB)
+        if (duckOn)
+        {
+            const float x = (GainDSP::toDb (duckEnv) - thr) / kneeDb;
+            const float t = std::max (0.0f, std::min (1.0f, x));
+            amt = t * t * (3.0f - 2.0f * t);
+        }
+        // Anstieg schnell (2 ms), Rueckgang mit dem Release-Regler
+        duckAmt += (amt - duckAmt) * (amt > duckAmt ? kDuckAtt : kDuckRel);
+        if (duckAmt < 1.0e-5f) duckAmt = 0.0f;
+        duckGainLin = GainDSP::toLin (-depth * duckAmt);
+        grMax = std::max (grMax, depth * duckAmt);
+
         for (int k = 0; k < 3; ++k)
         {
             lcGain[k] += (lcT[k] - lcGain[k]) * kRamp;
@@ -173,7 +208,7 @@ void GainEngine::process (float* const* data, int numCh, int n, const GainParams
             preSq += (double) z * z;          // Messpunkt fuer Calibration: nach Filtern und Mono, vor dem Gain (Leistung -> echter RMS)
 
             const float o = z * gainLin;
-            data[c][i] = o;
+            data[c][i] = duckAmt > 0.0f ? o * duckGainLin : o;   // Ducking nach der Messung: Anzeige und Calibration bleiben unberuehrt
 
             s.ms += ((double) o * o - s.ms) * kRms;
             blockPeak[c] = std::max (blockPeak[c], truePeakSample (s.hist, s.idx, o));
@@ -192,6 +227,8 @@ void GainEngine::process (float* const* data, int numCh, int n, const GainParams
             --calSamplesLeft;
         }
     }
+
+    duckGrDb = grMax;
 
     // Anzeigen
     double ms = 0.0;

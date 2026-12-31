@@ -223,6 +223,60 @@ int main()
         float pk = 0; for (size_t i = 0; i < 480; ++i) pk = std::max (pk, std::abs (out[i]));
         CHECK (pk < 0.5f * 0.0631f * 1.05f, "no level burst at start with saved gain");
     }
+    // ---- Ducking ----
+    auto runSc = [] (GainEngine& e, std::vector<float> in, const std::vector<float>& sc, const GainParams& q, std::vector<float>* gr = nullptr)
+    {
+        const int blk = 128;
+        for (size_t i = 0; i < in.size(); i += blk)
+        {
+            const int m = (int) std::min<size_t> (blk, in.size() - i);
+            float* c[1] = { in.data() + i };
+            const float* s2[1] = { sc.data() + i };
+            e.process (c, 1, m, q, s2, 1);
+            if (gr) gr->push_back (e.duckGrDb.load());
+        }
+        return in;
+    };
+    { // Kick am Sidechain senkt das Signal um die Tiefe ab, danach Rueckkehr
+        GainEngine e; e.prepare (fs); GainParams q; q.duck = true; q.duckDepthDb = 12.0f; q.duckThreshDb = -30.0f; q.duckReleaseMs = 100.0f;
+        const int n = 96000;
+        auto in = sine (fs, 200, 0.2, n);
+        std::vector<float> sc (n, 0.0f);
+        for (int i = 24000; i < 48000; ++i) sc[i] = (float) (0.5 * std::sin (2.0 * M_PI * 60.0 * i / fs));   // 0.5 s Kick-artig
+        std::vector<float> gr;
+        auto out = runSc (e, in, sc, q, &gr);
+        auto sec = [&] (int a, int b) { std::vector<float> v (out.begin() + a, out.begin() + b), w (in.begin() + a, in.begin() + b); return rmsDb (v, 0) - rmsDb (w, 0); };
+        const double before = sec (4800, 22000), during = sec (30000, 46000), after = sec (80000, 96000);
+        std::printf ("      before %.2f, during %.2f, after %.2f dB\n", before, during, after);
+        CHECK (std::abs (before) < 0.05, "duck: no change without sidechain signal");
+        CHECK (std::abs (during + 12.0) < 0.6, "duck: sidechain signal lowers the level by the depth");
+        CHECK (std::abs (after) < 0.1, "duck: level returns after release");
+        float grPeak = 0; for (float v : gr) grPeak = std::max (grPeak, v);
+        CHECK (std::abs (grPeak - 12.0f) < 0.6f, "duck: gain reduction value reaches the depth");
+    }
+    { // Aus: Sidechain wird ignoriert, bit-identisch
+        GainEngine e; e.prepare (fs); GainParams q; q.dcFilter = false;
+        auto in = sine (fs, 200, 0.2, 48000);
+        std::vector<float> sc (48000, 0.9f);
+        auto out = runSc (e, in, sc, q);
+        int diff = 0; for (size_t i = 0; i < in.size(); ++i) if (in[i] != out[i]) ++diff;
+        CHECK (diff == 0, "duck off: sidechain ignored, bit-identical");
+    }
+    { // Unter der Schwelle passiert nichts
+        GainEngine e; e.prepare (fs); GainParams q; q.duck = true; q.duckThreshDb = -20.0f; q.dcFilter = false;
+        auto in = sine (fs, 200, 0.2, 48000);
+        std::vector<float> sc = sine (fs, 60, 0.01, 48000);   // -40 dBFS
+        auto out = runSc (e, in, sc, q);
+        int diff = 0; for (size_t i = 0; i < in.size(); ++i) if (in[i] != out[i]) ++diff;
+        CHECK (diff == 0, "duck: below threshold nothing happens");
+    }
+    { // Meter misst vor dem Ducking
+        GainEngine e; e.prepare (fs); GainParams q; q.duck = true; q.duckDepthDb = 20.0f; q.dcFilter = false;
+        auto in = sine (fs, 200, 0.2, 96000);
+        std::vector<float> sc (96000, 0.8f);
+        runSc (e, in, sc, q);
+        CHECK (std::abs (e.rmsDb.load() - (-17.0f)) < 0.5f && e.duckGrDb.load() > 19.0f, "duck: meter measures before the duck, GR shown");
+    }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;
 }

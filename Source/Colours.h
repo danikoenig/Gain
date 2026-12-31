@@ -125,6 +125,13 @@ namespace GainColours
         }
         return c;
     }
+
+    // Farbe des Duck-Rings (Cyan in allen Themes, hebt sich von den Pegelfarben ab)
+    inline juce::Colour duckColour (const Theme& t)
+    {
+        juce::ignoreUnused (t);
+        return juce::Colour (0xff35d0e0);
+    }
 }
 
 // Legt die Farben eines Themes als lokale Variablen an (gleiche Namen wie die Felder)

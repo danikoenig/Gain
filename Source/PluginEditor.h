@@ -21,6 +21,7 @@ private:
     void cycleChoice (const char* id);
     void applyTheme (int index);
     void showThemeMenu();
+    void showDuckPanel();
 
     static constexpr float designW = 360.0f, designH = 452.0f;
     float frameWidth() const noexcept { return 4.0f * scale; }
@@ -31,6 +32,8 @@ private:
     juce::Slider gainKnob;
     GainMeter meter;
     juce::TextButton monoBtn, lowBtn, highBtn, calBtn { "CALIBRATE" };
+    juce::TextButton duckBtn { "DUCK" };
+    float duckFrac = 0.0f;
 
     using SA = juce::AudioProcessorValueTreeState::SliderAttachment;
     std::unique_ptr<SA> gainAtt;

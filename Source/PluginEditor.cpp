@@ -72,6 +72,23 @@ GainEditor::GainEditor (GainProcessor& p) : AudioProcessorEditor (&p), processor
     addAndMakeVisible (highBtn);
     addAndMakeVisible (calBtn);
 
+    // Ducking: Klick schaltet ein/aus, Rechtsklick (oder Alt-Klick) oeffnet Depth / Threshold / Release
+    duckBtn.getProperties().set ("pill", true);
+    duckBtn.setTooltip ("Duck: lowers the volume when the sidechain input is loud (route a kick to this plugin's sidechain). "
+                        "Right-click for depth, threshold and release");
+    duckBtn.onClick = [this]
+    {
+        if (ModifierKeys::currentModifiers.isPopupMenu() || ModifierKeys::currentModifiers.isAltDown()) { showDuckPanel(); return; }
+        if (auto* par = processor.apvts.getParameter (ParamID::duck))
+        {
+            par->beginChangeGesture();
+            par->setValueNotifyingHost (par->getValue() > 0.5f ? 0.0f : 1.0f);
+            par->endChangeGesture();
+        }
+    };
+    duckBtn.addMouseListener (this, false);
+    addAndMakeVisible (duckBtn);
+
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designW / (double) designH);
     setResizeLimits (270, (int) (270.0f * designH / designW), 720, (int) (720.0f * designH / designW));
@@ -136,8 +153,64 @@ void GainEditor::showThemeMenu()
 
 void GainEditor::mouseDown (const MouseEvent& e)
 {
+    if (e.originalComponent == &duckBtn && e.mods.isPopupMenu()) { showDuckPanel(); return; }
     // Klick (links oder rechts) auf die Kopfzeile: Theme waehlen, Menue direkt unter dem Titel
     if (e.position.y < 72.0f * scale) showThemeMenu();
+}
+
+namespace
+{
+    // Kleines Fenster mit den drei Duck-Reglern (an die Parameter gebunden)
+    struct DuckPanel : public Component
+    {
+        DuckPanel (AudioProcessorValueTreeState& a, LookAndFeel& l, const GainColours::Theme& t) : th (t)
+        {
+            setLookAndFeel (&l);
+            const char* ids[3] = { ParamID::duckDepth, ParamID::duckThresh, ParamID::duckRelease };
+            const char* names[3] = { "DEPTH", "THRESHOLD", "RELEASE" };
+            for (int i = 0; i < 3; ++i)
+            {
+                auto& sl = sliders[i];
+                sl.setSliderStyle (Slider::LinearHorizontal);
+                sl.setTextBoxStyle (Slider::TextBoxRight, false, 74, 20);
+                sl.setColour (Slider::thumbColourId, GainColours::duckColour (th));
+                sl.setColour (Slider::trackColourId, GainColours::duckColour (th).withAlpha (0.55f));
+                sl.setColour (Slider::backgroundColourId, th.knobTrack);
+                sl.setColour (Slider::textBoxTextColourId, th.text);
+                sl.setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack);
+                addAndMakeVisible (sl);
+                att[i] = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (a, ids[i], sl);
+                labels[i].setText (names[i], dontSendNotification);
+                labels[i].setFont (gainFont (th, 10.5f, true));
+                labels[i].setColour (Label::textColourId, th.textDim);
+                labels[i].setInterceptsMouseClicks (false, false);
+                addAndMakeVisible (labels[i]);
+            }
+            setSize (300, 128);
+        }
+        ~DuckPanel() override { setLookAndFeel (nullptr); }
+        void paint (Graphics& g) override { g.fillAll (th.card); }
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (12, 10);
+            for (int i = 0; i < 3; ++i)
+            {
+                auto row = r.removeFromTop (34);
+                labels[i].setBounds (row.removeFromLeft (84));
+                sliders[i].setBounds (row);
+            }
+        }
+        const GainColours::Theme& th;
+        Slider sliders[3];
+        Label labels[3];
+        std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> att[3];
+    };
+}
+
+void GainEditor::showDuckPanel()
+{
+    auto panel = std::make_unique<DuckPanel> (processor.apvts, lnf, *th);
+    CallOutBox::launchAsynchronously (std::move (panel), localAreaToGlobal (duckBtn.getBounds()), nullptr);
 }
 
 void GainEditor::cycleChoice (const char* id)
@@ -163,6 +236,7 @@ void GainEditor::resized()
     gainKnob.setBounds (R (0, 74, 262, 300));
     gainKnob.setTextBoxStyle (Slider::TextBoxBelow, false, roundToInt (120 * scale), roundToInt (24 * scale));
     meter.setBounds (R (268, 84, 76, 276));
+    duckBtn.setBounds (R (16, 322, 62, 26));
 
     monoBtn.setBounds (R (16, 392, 76, 44));
     lowBtn.setBounds  (R (100, 392, 76, 44));
@@ -219,6 +293,17 @@ void GainEditor::timerCallback()
     const float pkCh[2] = { e.peakDbCh[0].load(), e.peakDbCh[1].load() };
     meter.setLevels (rmsCh, pkCh);
 
+    {
+        const bool duckOn = processor.apvts.getRawParameterValue (ParamID::duck)->load() > 0.5f;
+        const float depth = jmax (1.0f, processor.apvts.getRawParameterValue (ParamID::duckDepth)->load());
+        const float f = jlimit (0.0f, 1.0f, e.duckGrDb.load() / depth);
+        duckFrac = f > duckFrac ? f : duckFrac * 0.82f;   // schnell hoch, sichtbar ausklingen
+        gainKnob.getProperties().set ("duckOn", duckOn);
+        gainKnob.getProperties().set ("duckFrac", (double) (duckOn ? duckFrac : 0.0f));
+        duckBtn.getProperties().set ("active", duckOn);
+        duckBtn.getProperties().set ("tint", GainColours::duckColour (*th).toString());
+        duckBtn.repaint();
+    }
     gainKnob.getProperties().set ("tint", shownTint.toString());
     gainKnob.getProperties().set ("glow", (double) (shownGlow * th->glowScale));
     gainKnob.repaint();
