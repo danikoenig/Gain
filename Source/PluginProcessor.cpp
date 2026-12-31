@@ -43,6 +43,20 @@ AudioProcessorValueTreeState::ParameterLayout GainProcessor::createLayout()
                     NormalisableRange<float> (20.0f, 1000.0f, 1.0f, 0.5f), 160.0f,
                     AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v)) + " ms"; })));
 
+    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::duckMode, 1 }, "Duck Mode", StringArray { "Sidechain", "Sync" }, 1));
+    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::duckCurve, 1 }, "Duck Curve", StringArray { "Classic", "Smooth", "Pump", "Linear" }, 0));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamID::duckSlope, 1 }, "Duck Slope",
+                    NormalisableRange<float> (0.05f, 1.0f, 0.005f), 0.5f,
+                    AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v * 100.0f)) + " %"; })));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamID::duckShift, 1 }, "Duck Shift",
+                    NormalisableRange<float> (-0.5f, 0.5f, 0.005f), 0.0f,
+                    AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (v > 0.0f ? "+" : "") + String (roundToInt (v * 100.0f)) + " %"; })));
+    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::duckLength, 1 }, "Duck Length", StringArray { "1/8", "1/4", "1/2", "1/1" }, 1));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::duckBand, 1 }, "Duck Band", false));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { ParamID::duckBandHz, 1 }, "Duck Band Frequency",
+                    NormalisableRange<float> (20.0f, 5000.0f, 1.0f, 0.35f), 150.0f,
+                    AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return v >= 1000.0f ? String (v / 1000.0f, 2) + " kHz" : String (roundToInt (v)) + " Hz"; })));
+
     return { p.begin(), p.end() };
 }
 
@@ -62,6 +76,13 @@ GainProcessor::GainProcessor()
     pDuckDepth   = apvts.getRawParameterValue (ParamID::duckDepth);
     pDuckThresh  = apvts.getRawParameterValue (ParamID::duckThresh);
     pDuckRelease = apvts.getRawParameterValue (ParamID::duckRelease);
+    pDuckMode    = apvts.getRawParameterValue (ParamID::duckMode);
+    pDuckCurve   = apvts.getRawParameterValue (ParamID::duckCurve);
+    pDuckSlope   = apvts.getRawParameterValue (ParamID::duckSlope);
+    pDuckShift   = apvts.getRawParameterValue (ParamID::duckShift);
+    pDuckLength  = apvts.getRawParameterValue (ParamID::duckLength);
+    pDuckBand    = apvts.getRawParameterValue (ParamID::duckBand);
+    pDuckBandHz  = apvts.getRawParameterValue (ParamID::duckBandHz);
 }
 
 bool GainProcessor::isBusesLayoutSupported (const BusesLayout& l) const
@@ -102,6 +123,24 @@ void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
     p.duckDepthDb   = pDuckDepth->load();
     p.duckThreshDb  = pDuckThresh->load();
     p.duckReleaseMs = pDuckRelease->load();
+    p.duckMode      = pDuckMode->load() > 0.5f ? 1 : 0;
+    p.duckCurve     = jlimit (0, 3, roundToInt (pDuckCurve->load()));
+    p.duckSlope     = pDuckSlope->load();
+    p.duckShift     = pDuckShift->load();
+    { static const float lens[4] = { 0.5f, 1.0f, 2.0f, 4.0f }; p.duckLenBeats = lens[jlimit (0, 3, roundToInt (pDuckLength->load()))]; }
+    p.duckBand      = pDuckBand->load() > 0.5f;
+    p.duckBandHz    = pDuckBandHz->load();
+
+    // Takt-Position vom Host (fuer den Sync-Modus)
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+            if (auto ppq = pos->getPpqPosition())
+            {
+                p.hostValid = true;
+                p.hostPlaying = pos->getIsPlaying();
+                p.hostPpq = *ppq;
+                p.hostBpm = pos->getBpm().orFallback (120.0);
+            }
 
     // Sidechain-Eingang (zweiter Bus), nur wenn der Host ihn angeschlossen hat
     const float* const* scPtrs = nullptr;

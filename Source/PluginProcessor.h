@@ -18,6 +18,13 @@ namespace ParamID
     inline constexpr const char* duckDepth   = "duckdepth";
     inline constexpr const char* duckThresh  = "duckthresh";
     inline constexpr const char* duckRelease = "duckrelease";
+    inline constexpr const char* duckMode    = "duckmode";
+    inline constexpr const char* duckCurve   = "duckcurve";
+    inline constexpr const char* duckSlope   = "duckslope";
+    inline constexpr const char* duckShift   = "duckshift";
+    inline constexpr const char* duckLength  = "ducklength";
+    inline constexpr const char* duckBand    = "duckband";
+    inline constexpr const char* duckBandHz  = "duckbandhz";
 }
 
 class GainProcessor : public juce::AudioProcessor, private juce::AsyncUpdater, private juce::Timer
@@ -66,6 +73,9 @@ private:
     std::atomic<float>* pHigh = nullptr; std::atomic<float>* pTarget = nullptr; std::atomic<float>* pMono = nullptr; std::atomic<float>* pDc = nullptr;
     std::atomic<float>* pDuck = nullptr; std::atomic<float>* pDuckDepth = nullptr;
     std::atomic<float>* pDuckThresh = nullptr; std::atomic<float>* pDuckRelease = nullptr;
+    std::atomic<float>* pDuckMode = nullptr; std::atomic<float>* pDuckCurve = nullptr; std::atomic<float>* pDuckSlope = nullptr;
+    std::atomic<float>* pDuckShift = nullptr; std::atomic<float>* pDuckLength = nullptr;
+    std::atomic<float>* pDuckBand = nullptr; std::atomic<float>* pDuckBandHz = nullptr;
 
     // Animation: Gain-Knob dreht sich nach der Calibration zum neuen Wert
     std::atomic<float> pendingGainDb { 0.0f };

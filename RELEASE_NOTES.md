@@ -1,7 +1,7 @@
 Free gain-staging utility for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
 ### v1.8.0
-- **Sidechain ducking:** Gain now has a sidechain input. Click DUCK (left under the knob) to switch it on, right-click for Depth (1 to 30 dB), Threshold and Release. While the sidechain signal (for example a kick) is above the threshold the volume is lowered by the depth, then it returns with the release time. No compressor, no latency. A thin cyan ring inside the knob shows the gain reduction. The meter and CALIBRATE measure before the duck. It is off by default and without a sidechain signal nothing happens. Meant for VST3 and AU in hosts with sidechain support such as Ableton Live and Bitwig; the new settings are saved with the project and can be automated
+- **Ducking:** click DUCK (left under the knob) to switch it on, right-click for the settings window. Two modes: **Sync** (default) needs no routing; a ducking curve runs in time with the host tempo, with Length 1/8, 1/4, 1/2 or 1/1, four curve shapes (Classic, Smooth, Pump, Linear), Slope (drag the curve left and right) and Shift. **Sidechain** follows a kick routed to the new sidechain input (Threshold, Release, level bar). Both have Depth (1 to 30 dB) and **Band**, which ducks only the frequencies below a cutoff (20 Hz to 5 kHz). A thin cyan ring inside the knob shows the gain reduction. The meter and CALIBRATE measure before the duck. Off by default; the settings are saved with the project and can be automated. Sync needs a host that sends tempo and position (not the standalone app); the sidechain input is meant for VST3 and AU in hosts such as Ableton Live and Bitwig
 - **Manual:** new DUCK section and a kick-ducking recipe (DE and EN)
 
 ### v1.7.0

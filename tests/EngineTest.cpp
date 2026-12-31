@@ -238,7 +238,7 @@ int main()
         return in;
     };
     { // Kick am Sidechain senkt das Signal um die Tiefe ab, danach Rueckkehr
-        GainEngine e; e.prepare (fs); GainParams q; q.duck = true; q.duckDepthDb = 12.0f; q.duckThreshDb = -30.0f; q.duckReleaseMs = 100.0f;
+        GainEngine e; e.prepare (fs); GainParams q; q.duckMode = 0; q.duck = true; q.duckDepthDb = 12.0f; q.duckThreshDb = -30.0f; q.duckReleaseMs = 100.0f;
         const int n = 96000;
         auto in = sine (fs, 200, 0.2, n);
         std::vector<float> sc (n, 0.0f);
@@ -263,7 +263,7 @@ int main()
         CHECK (diff == 0, "duck off: sidechain ignored, bit-identical");
     }
     { // Unter der Schwelle passiert nichts
-        GainEngine e; e.prepare (fs); GainParams q; q.duck = true; q.duckThreshDb = -20.0f; q.dcFilter = false;
+        GainEngine e; e.prepare (fs); GainParams q; q.duckMode = 0; q.duck = true; q.duckThreshDb = -20.0f; q.dcFilter = false;
         auto in = sine (fs, 200, 0.2, 48000);
         std::vector<float> sc = sine (fs, 60, 0.01, 48000);   // -40 dBFS
         auto out = runSc (e, in, sc, q);
@@ -271,11 +271,54 @@ int main()
         CHECK (diff == 0, "duck: below threshold nothing happens");
     }
     { // Meter misst vor dem Ducking
-        GainEngine e; e.prepare (fs); GainParams q; q.duck = true; q.duckDepthDb = 20.0f; q.dcFilter = false;
+        GainEngine e; e.prepare (fs); GainParams q; q.duckMode = 0; q.duck = true; q.duckDepthDb = 20.0f; q.dcFilter = false;
         auto in = sine (fs, 200, 0.2, 96000);
         std::vector<float> sc (96000, 0.8f);
         runSc (e, in, sc, q);
         CHECK (std::abs (e.rmsDb.load() - (-17.0f)) < 0.5f && e.duckGrDb.load() > 19.0f, "duck: meter measures before the duck, GR shown");
+    }
+    { // Sync: Kurve im Takt, 120 BPM, Zyklus 1/4 = 0.5 s; Absenkung bei Phase 0 voll, am Ende der Slope zurueck
+        GainEngine e; e.prepare (fs); GainParams q; q.duck = true; q.duckMode = 1; q.duckDepthDb = 12.0f; q.duckCurve = 3; q.duckSlope = 0.5f;
+        q.duckLenBeats = 1.0f; q.hostValid = true; q.hostPlaying = true; q.hostBpm = 120.0; q.dcFilter = false;
+        const int n = 48000;   // 1 s = 2 Zyklen
+        std::vector<float> in = sine (fs, 200, 0.2, n), out = in;
+        for (int i = 0; i < n; i += 128)
+        {
+            const int m = std::min (128, n - i);
+            q.hostPpq = i / fs * 2.0;   // 120 BPM = 2 Viertel pro Sekunde
+            float* c[1] = { out.data() + i };
+            e.process (c, 1, m, q);
+        }
+        auto lvl = [&] (int a, int b) { std::vector<float> v (out.begin() + a, out.begin() + b), w (in.begin() + a, in.begin() + b); return rmsDb (v, 0) - rmsDb (w, 0); };
+        const double start = lvl (96, 480), mid = lvl (5500, 6500), tail = lvl (14000, 23000), second = lvl (24096, 24480);
+        std::printf ("      sync: start %.1f, mid %.1f, tail %.1f, 2nd cycle start %.1f dB\n", start, mid, tail, second);
+        CHECK (start < -9.0, "sync: duck is deepest at the start of the cycle");
+        CHECK (mid > -9.0 && mid < -3.0, "sync: linear curve is half way up in the middle of the slope");
+        CHECK (std::abs (tail) < 0.1, "sync: level is back after the slope");
+        CHECK (second < -9.0, "sync: next cycle ducks again on time");
+    }
+    { // Sync ohne laufenden Host: nichts
+        GainEngine e; e.prepare (fs); GainParams q; q.duck = true; q.duckMode = 1; q.hostValid = true; q.hostPlaying = false; q.dcFilter = false;
+        std::vector<float> in = sine (fs, 200, 0.2, 24000), out = in;
+        float* c[1] = { out.data() }; e.process (c, 1, 24000, q);
+        int diff = 0; for (size_t i = 0; i < in.size(); ++i) if (in[i] != out[i]) ++diff;
+        CHECK (diff == 0, "sync: nothing happens while the host is stopped");
+    }
+    { // Band-Split: Tiefen werden abgesenkt, Hoehen bleiben
+        auto test = [&] (double f)
+        {
+            GainEngine e; e.prepare (fs); GainParams q; q.duck = true; q.duckMode = 1; q.duckBand = true; q.duckBandHz = 200.0f; q.duckDepthDb = 12.0f;
+            q.duckCurve = 3; q.duckSlope = 1.0f; q.duckLenBeats = 4.0f; q.hostValid = true; q.hostPlaying = true; q.hostBpm = 120.0; q.dcFilter = false;
+            const int n = 24000;
+            std::vector<float> in = sine (fs, f, 0.2, n), out = in;
+            for (int i = 0; i < n; i += 128) { const int m = std::min (128, n - i); q.hostPpq = i / fs * 2.0; float* c[1] = { out.data() + i }; e.process (c, 1, m, q); }
+            std::vector<float> v (out.begin() + 200, out.begin() + 1200), w (in.begin() + 200, in.begin() + 1200);
+            return rmsDb (v, 0) - rmsDb (w, 0);
+        };
+        const double lo = test (60.0), hi = test (4000.0);
+        std::printf ("      band: 60 Hz %.1f dB, 4 kHz %.1f dB\n", lo, hi);
+        CHECK (lo < -8.0, "band: low frequencies are ducked");
+        CHECK (std::abs (hi) < 0.5, "band: high frequencies stay untouched");
     }
     std::printf (fails ? "\n%d FAILED\n" : "\nall passed\n", fails);
     return fails ? 1 : 0;

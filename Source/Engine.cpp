@@ -63,6 +63,27 @@ void GainEngine::prepare (double sampleRate)
     reset();
 }
 
+void GainEngine::setBandFreq (float hz)
+{
+    if (std::abs (hz - bandHzSet) < 0.01f) return;
+    bandHzSet = hz;
+    const double w0 = 2.0 * 3.14159265358979323846 * std::min ((double) hz, 0.45 * fs) / fs;
+    const double cw = std::cos (w0), alpha = std::sin (w0) / (2.0 * 0.70710678);
+    const double a0 = 1.0 + alpha;
+    for (auto& c : bandLp)
+        for (auto& b : c)
+        {
+            b.b0 = (float) (((1.0 - cw) * 0.5) / a0); b.b1 = (float) ((1.0 - cw) / a0); b.b2 = b.b0;
+            b.a1 = (float) (-2.0 * cw / a0);          b.a2 = (float) ((1.0 - alpha) / a0);
+        }
+    for (auto& c : bandHp)
+        for (auto& b : c)
+        {
+            b.b0 = (float) (((1.0 + cw) * 0.5) / a0); b.b1 = (float) (-(1.0 + cw) / a0); b.b2 = b.b0;
+            b.a1 = (float) (-2.0 * cw / a0);           b.a2 = (float) ((1.0 - alpha) / a0);
+        }
+}
+
 void GainEngine::reset()
 {
     for (auto& c : ch)
@@ -75,7 +96,9 @@ void GainEngine::reset()
     for (int c = 0; c < maxChannels; ++c) { peakLin[c] = 0.0f; peakHold[c] = 0.0; }
     calActive = false; calProgress = 0.0f;
     primed = false;
-    duckEnv = 0.0f; duckGainLin = 1.0f; duckAmt = 0.0f; duckGrDb = 0.0f;
+    duckEnv = 0.0f; duckGainLin = 1.0f; duckAmt = 0.0f; duckGrDb = 0.0f; duckPhase = -1.0f; scLevelDb = -100.0f;
+    for (auto& c : bandLp) for (auto& b : c) b.z1 = b.z2 = 0.0f;
+    for (auto& c : bandHp) for (auto& b : c) b.z1 = b.z2 = 0.0f;
 }
 
 float GainEngine::truePeakSample (float* hist, int& idx, float x)
@@ -130,7 +153,15 @@ void GainEngine::process (float* const* data, int numCh, int n, const GainParams
     }
 
     // Ducking: Release als Zeitkonstante, Schwelle und Tiefe
-    const bool duckOn = p.duck && sc != nullptr && numSc > 0;
+    const bool syncMode = p.duckMode == 1;
+    const bool duckOn = p.duck && ! syncMode && sc != nullptr && numSc > 0;
+    const bool syncOn = p.duck && syncMode && p.hostValid && p.hostPlaying;
+    const double lenBeats = std::max (0.25, (double) p.duckLenBeats);
+    const double beatsPerSample = p.hostBpm / (60.0 * fs);
+    const double shiftCyc = (double) p.duckShift;
+    const bool band = p.duckBand && p.duck;
+    if (band) setBandFreq (std::max (20.0f, std::min (5000.0f, p.duckBandHz)));
+    float lastPhase = -1.0f;
     const float depth = std::max (0.0f, std::min (40.0f, p.duckDepthDb));
     const float kDuckRel = (float) (1.0 - std::exp (-1.0 / (0.001 * std::max (5.0f, p.duckReleaseMs) * fs)));
     const float thr = p.duckThreshDb, kneeDb = 6.0f;
@@ -148,15 +179,23 @@ void GainEngine::process (float* const* data, int numCh, int n, const GainParams
                 if (std::isfinite (v)) det = std::max (det, v);
             }
         duckEnv += (det - duckEnv) * (det > duckEnv ? kEnvAtt : kEnvRel);
-        float amt = 0.0f;   // 0..1: wie weit ueber der Schwelle (weiches Knie ueber 6 dB)
-        if (duckOn)
+        float amt = 0.0f;   // 0..1: Staerke der Absenkung
+        if (syncOn)
         {
+            const double cyc = (p.hostPpq + (double) i * beatsPerSample) / lenBeats - shiftCyc;
+            const float ph = (float) (cyc - std::floor (cyc));
+            lastPhase = ph;
+            amt = GainDSP::duckAmount (p.duckCurve, p.duckSlope, ph);
+        }
+        else if (duckOn)
+        {
+            // wie weit ueber der Schwelle (weiches Knie ueber 6 dB)
             const float x = (GainDSP::toDb (duckEnv) - thr) / kneeDb;
             const float t = std::max (0.0f, std::min (1.0f, x));
             amt = t * t * (3.0f - 2.0f * t);
         }
-        // Anstieg schnell (2 ms), Rueckgang mit dem Release-Regler
-        duckAmt += (amt - duckAmt) * (amt > duckAmt ? kDuckAtt : kDuckRel);
+        // Sidechain: Anstieg schnell (2 ms), Rueckgang mit dem Release-Regler. Sync: beide Richtungen kurz geglaettet (kein Klick am harten Einsatz)
+        duckAmt += (amt - duckAmt) * (syncMode ? kDuckAtt : (amt > duckAmt ? kDuckAtt : kDuckRel));
         if (duckAmt < 1.0e-5f) duckAmt = 0.0f;
         duckGainLin = GainDSP::toLin (-depth * duckAmt);
         grMax = std::max (grMax, depth * duckAmt);
@@ -208,7 +247,17 @@ void GainEngine::process (float* const* data, int numCh, int n, const GainParams
             preSq += (double) z * z;          // Messpunkt fuer Calibration: nach Filtern und Mono, vor dem Gain (Leistung -> echter RMS)
 
             const float o = z * gainLin;
-            data[c][i] = duckAmt > 0.0f ? o * duckGainLin : o;   // Ducking nach der Messung: Anzeige und Calibration bleiben unberuehrt
+            // Ducking nach der Messung: Anzeige und Calibration bleiben unberuehrt. Band-Split: nur das tiefe Band wird abgesenkt
+            float out = o;
+            if (band)
+            {
+                const float low = bandLp[c][1].run (bandLp[c][0].run (o));
+                const float high = bandHp[c][1].run (bandHp[c][0].run (o));
+                out = low * duckGainLin + high;
+            }
+            else if (duckAmt > 0.0f)
+                out = o * duckGainLin;
+            data[c][i] = out;
 
             s.ms += ((double) o * o - s.ms) * kRms;
             blockPeak[c] = std::max (blockPeak[c], truePeakSample (s.hist, s.idx, o));
@@ -229,6 +278,8 @@ void GainEngine::process (float* const* data, int numCh, int n, const GainParams
     }
 
     duckGrDb = grMax;
+    duckPhase = lastPhase;
+    scLevelDb = duckOn ? GainDSP::toDb (duckEnv) : -100.0f;
 
     // Anzeigen
     double ms = 0.0;

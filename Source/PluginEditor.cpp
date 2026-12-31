@@ -74,8 +74,8 @@ GainEditor::GainEditor (GainProcessor& p) : AudioProcessorEditor (&p), processor
 
     // Ducking: Klick schaltet ein/aus, Rechtsklick (oder Alt-Klick) oeffnet Depth / Threshold / Release
     duckBtn.getProperties().set ("pill", true);
-    duckBtn.setTooltip ("Duck: lowers the volume when the sidechain input is loud (route a kick to this plugin's sidechain). "
-                        "Right-click for depth, threshold and release");
+    duckBtn.setTooltip ("Duck: lowers the volume in time with the host tempo (Sync) or when the sidechain input is loud (Sidechain). "
+                        "Right-click for the settings");
     duckBtn.onClick = [this]
     {
         if (ModifierKeys::currentModifiers.isPopupMenu() || ModifierKeys::currentModifiers.isAltDown()) { showDuckPanel(); return; }
@@ -160,56 +160,266 @@ void GainEditor::mouseDown (const MouseEvent& e)
 
 namespace
 {
-    // Kleines Fenster mit den drei Duck-Reglern (an die Parameter gebunden)
-    struct DuckPanel : public Component
+    void setParamValue (AudioProcessorValueTreeState& a, const char* id, float plainValue)
     {
-        DuckPanel (AudioProcessorValueTreeState& a, LookAndFeel& l, const GainColours::Theme& t) : th (t)
+        if (auto* par = a.getParameter (id))
+        {
+            par->beginChangeGesture();
+            par->setValueNotifyingHost (par->convertTo0to1 (plainValue));
+            par->endChangeGesture();
+        }
+    }
+
+    // Kurvenbild (Sync): zeigt die Absenkung ueber einen Zyklus; Ziehen links/rechts stellt die Slope (Dauer) ein
+    struct CurveView : public Component
+    {
+        CurveView (AudioProcessorValueTreeState& a, GainEngine& e, const GainColours::Theme& t) : apvts (a), engine (e), th (t) {}
+
+        void paint (Graphics& g) override
+        {
+            const auto r = getLocalBounds().toFloat();
+            g.setColour (th.inset);
+            g.fillRoundedRectangle (r, 4.0f);
+            const int curve = roundToInt (apvts.getRawParameterValue (ParamID::duckCurve)->load());
+            const float slope = apvts.getRawParameterValue (ParamID::duckSlope)->load();
+            const float pad = 8.0f, w = r.getWidth() - 2 * pad, h = r.getHeight() - 2 * pad;
+            const Colour dc = GainColours::duckColour (th);
+
+            Path line, fill;
+            for (int i = 0; i <= 120; ++i)
+            {
+                const float ph = (float) i / 120.0f;
+                const float x = pad + ph * w, y = pad + GainDSP::duckAmount (curve, slope, ph) * h;
+                if (i == 0) { line.startNewSubPath (x, y); fill.startNewSubPath (x, pad + h); fill.lineTo (x, y); }
+                else { line.lineTo (x, y); fill.lineTo (x, y); }
+            }
+            fill.lineTo (pad + w, pad + h); fill.closeSubPath();
+            // Bereich der Absenkung
+            g.setColour (dc.withAlpha (0.10f));
+            g.fillRect (pad, pad, slope * w, h);
+            g.setColour (dc.withAlpha (0.18f));
+            g.fillPath (fill);
+            g.setColour (dc);
+            g.strokePath (line, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (dc.withAlpha (0.45f));
+            g.drawVerticalLine ((int) (pad + slope * w), pad, pad + h);
+
+            const float ph = engine.duckPhase.load();
+            if (ph >= 0.0f)
+            {
+                g.setColour (th.text.withAlpha (0.8f));
+                g.fillRect (pad + ph * w - 0.5f, pad, 1.5f, h);
+            }
+            g.setColour (th.textDim);
+            g.setFont (gainFont (th, 9.5f, false));
+            g.drawText ("drag left / right", getLocalBounds().reduced (8, 3), Justification::bottomRight);
+        }
+
+        void mouseDown (const MouseEvent& e) override { if (auto* par = apvts.getParameter (ParamID::duckSlope)) par->beginChangeGesture(); set (e); }
+        void mouseDrag (const MouseEvent& e) override { set (e); }
+        void mouseUp (const MouseEvent&) override { if (auto* par = apvts.getParameter (ParamID::duckSlope)) par->endChangeGesture(); }
+        void mouseDoubleClick (const MouseEvent&) override { setParamValue (apvts, ParamID::duckSlope, 0.5f); }
+
+        void set (const MouseEvent& e)
+        {
+            const float pad = 8.0f, w = (float) getWidth() - 2 * pad;
+            const float v = jlimit (0.05f, 1.0f, ((float) e.x - pad) / w);
+            if (auto* par = apvts.getParameter (ParamID::duckSlope)) par->setValueNotifyingHost (par->convertTo0to1 (v));
+            repaint();
+        }
+
+        AudioProcessorValueTreeState& apvts;
+        GainEngine& engine;
+        const GainColours::Theme& th;
+    };
+
+    // Pegel am Sidechain-Eingang mit Linie fuer den Threshold
+    struct SidechainBar : public Component
+    {
+        SidechainBar (AudioProcessorValueTreeState& a, GainEngine& e, const GainColours::Theme& t) : apvts (a), engine (e), th (t) {}
+        void paint (Graphics& g) override
+        {
+            const auto r = getLocalBounds().toFloat();
+            g.setColour (th.inset);
+            g.fillRoundedRectangle (r, 3.0f);
+            auto pos = [&] (float db) { return r.getX() + 3.0f + jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f) * (r.getWidth() - 6.0f); };
+            const float lvl = engine.scLevelDb.load();
+            const Colour dc = GainColours::duckColour (th);
+            g.setColour (dc.withAlpha (0.7f));
+            g.fillRoundedRectangle (r.getX() + 3.0f, r.getY() + 4.0f, jmax (0.0f, pos (lvl) - r.getX() - 3.0f), r.getHeight() - 8.0f, 2.0f);
+            const float thr = apvts.getRawParameterValue (ParamID::duckThresh)->load();
+            g.setColour (th.text);
+            g.fillRect (pos (thr) - 0.75f, r.getY() + 2.0f, 1.5f, r.getHeight() - 4.0f);
+        }
+        AudioProcessorValueTreeState& apvts;
+        GainEngine& engine;
+        const GainColours::Theme& th;
+    };
+
+    // Fenster mit allen Duck-Einstellungen (an die Parameter gebunden)
+    struct DuckPanel : public Component, private Timer
+    {
+        DuckPanel (AudioProcessorValueTreeState& a, GainEngine& e, LookAndFeel& l, const GainColours::Theme& t)
+            : apvts (a), th (t), curveView (a, e, t), scBar (a, e, t)
         {
             setLookAndFeel (&l);
-            const char* ids[3] = { ParamID::duckDepth, ParamID::duckThresh, ParamID::duckRelease };
-            const char* names[3] = { "DEPTH", "THRESHOLD", "RELEASE" };
-            for (int i = 0; i < 3; ++i)
+            const Colour dc = GainColours::duckColour (th);
+
+            auto prepButton = [&] (TextButton& b, const String& text)
             {
-                auto& sl = sliders[i];
+                b.setButtonText (text);
+                b.getProperties().set ("pill", true);
+                b.getProperties().set ("tint", dc.toString());
+                addAndMakeVisible (b);
+            };
+            auto prepSlider = [&] (Slider& sl, int i, const char* id, const char* name)
+            {
                 sl.setSliderStyle (Slider::LinearHorizontal);
                 sl.setTextBoxStyle (Slider::TextBoxRight, false, 74, 20);
-                sl.setColour (Slider::thumbColourId, GainColours::duckColour (th));
-                sl.setColour (Slider::trackColourId, GainColours::duckColour (th).withAlpha (0.55f));
+                sl.setColour (Slider::thumbColourId, dc);
+                sl.setColour (Slider::trackColourId, dc.withAlpha (0.55f));
                 sl.setColour (Slider::backgroundColourId, th.knobTrack);
                 sl.setColour (Slider::textBoxTextColourId, th.text);
                 sl.setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack);
                 addAndMakeVisible (sl);
-                att[i] = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (a, ids[i], sl);
-                labels[i].setText (names[i], dontSendNotification);
-                labels[i].setFont (gainFont (th, 10.5f, true));
-                labels[i].setColour (Label::textColourId, th.textDim);
-                labels[i].setInterceptsMouseClicks (false, false);
-                addAndMakeVisible (labels[i]);
+                att[i] = std::make_unique<AudioProcessorValueTreeState::SliderAttachment> (apvts, id, sl);
+                prepLabel (labels[i], name);
+            };
+
+            prepButton (modeBtn[0], "SIDECHAIN");
+            prepButton (modeBtn[1], "SYNC");
+            for (int i = 0; i < 2; ++i)
+                modeBtn[i].onClick = [this, i] { setParamValue (apvts, ParamID::duckMode, (float) i); refresh(); };
+
+            prepSlider (depth,   0, ParamID::duckDepth,   "DEPTH");
+            prepSlider (thresh,  1, ParamID::duckThresh,  "THRESHOLD");
+            prepSlider (release, 2, ParamID::duckRelease, "RELEASE");
+            prepSlider (shift,   3, ParamID::duckShift,   "SHIFT");
+            prepSlider (bandHz,  4, ParamID::duckBandHz,  "");
+            prepLabel (labels[5], "LENGTH");
+            prepLabel (labels[6], "CURVE");
+            prepLabel (labels[7], "SIDECHAIN");
+
+            const char* lenNames[4] = { "1/8", "1/4", "1/2", "1/1" };
+            const char* curveNames[4] = { "Classic", "Smooth", "Pump", "Linear" };
+            for (int i = 0; i < 4; ++i)
+            {
+                prepButton (lenBtn[i], lenNames[i]);
+                lenBtn[i].onClick = [this, i] { setParamValue (apvts, ParamID::duckLength, (float) i); refresh(); };
+                prepButton (curveBtn[i], curveNames[i]);
+                curveBtn[i].onClick = [this, i] { setParamValue (apvts, ParamID::duckCurve, (float) i); refresh(); };
             }
-            setSize (300, 128);
+            prepButton (bandBtn, "BAND");
+            bandBtn.setTooltip ("Duck only the frequencies below the cutoff");
+            bandBtn.onClick = [this]
+            {
+                setParamValue (apvts, ParamID::duckBand, apvts.getRawParameterValue (ParamID::duckBand)->load() > 0.5f ? 0.0f : 1.0f);
+                refresh();
+            };
+            addAndMakeVisible (curveView);
+            addAndMakeVisible (scBar);
+
+            setSize (332, 298);
+            refresh();
+            startTimerHz (30);
         }
-        ~DuckPanel() override { setLookAndFeel (nullptr); }
+        ~DuckPanel() override { stopTimer(); setLookAndFeel (nullptr); }
+
         void paint (Graphics& g) override { g.fillAll (th.card); }
+
         void resized() override
         {
             auto r = getLocalBounds().reduced (12, 10);
-            for (int i = 0; i < 3; ++i)
+            auto row = r.removeFromTop (26);
+            modeBtn[0].setBounds (row.removeFromLeft (row.getWidth() / 2 - 3));
+            row.removeFromLeft (6);
+            modeBtn[1].setBounds (row);
+            r.removeFromTop (8);
+
+            auto place = [&] (Label& lb, Component& c, int h)
             {
-                auto row = r.removeFromTop (34);
-                labels[i].setBounds (row.removeFromLeft (84));
-                sliders[i].setBounds (row);
+                auto rw = r.removeFromTop (h);
+                lb.setBounds (rw.removeFromLeft (84));
+                c.setBounds (rw);
+            };
+            place (labels[0], depth, 30);
+            r.removeFromTop (4);
+            const auto area = r.removeFromTop (156);   // Bereich, in dem je nach Modus Sync- oder Sidechain-Regler stehen
+
+            // Sidechain
+            {
+                auto a = area;
+                auto t = a.removeFromTop (30); labels[1].setBounds (t.removeFromLeft (84)); thresh.setBounds (t);
+                auto rl = a.removeFromTop (30); labels[2].setBounds (rl.removeFromLeft (84)); release.setBounds (rl);
+                a.removeFromTop (8);
+                auto sb = a.removeFromTop (22); labels[7].setBounds (sb.removeFromLeft (84)); scBar.setBounds (sb);
             }
+            // Sync
+            {
+                auto a = area;
+                auto l = a.removeFromTop (26); labels[5].setBounds (l.removeFromLeft (84));
+                const int bw = (l.getWidth() - 3 * 5) / 4;
+                for (int i = 0; i < 4; ++i) { lenBtn[i].setBounds (l.removeFromLeft (bw)); l.removeFromLeft (5); }
+                a.removeFromTop (4);
+                auto c = a.removeFromTop (26); labels[6].setBounds (c.removeFromLeft (84));
+                for (int i = 0; i < 4; ++i) { curveBtn[i].setBounds (c.removeFromLeft (bw)); c.removeFromLeft (5); }
+                a.removeFromTop (6);
+                curveView.setBounds (a.removeFromTop (58));
+                auto sh = a.removeFromTop (30); labels[3].setBounds (sh.removeFromLeft (84)); shift.setBounds (sh);
+            }
+            r.removeFromTop (6);
+            auto bandRow = r.removeFromTop (28);
+            bandBtn.setBounds (bandRow.removeFromLeft (72));
+            bandRow.removeFromLeft (10);
+            bandHz.setBounds (bandRow);
         }
+
+        void timerCallback() override { refresh(); }
+
+        void refresh()
+        {
+            const bool sync = apvts.getRawParameterValue (ParamID::duckMode)->load() > 0.5f;
+            const int len = roundToInt (apvts.getRawParameterValue (ParamID::duckLength)->load());
+            const int curve = roundToInt (apvts.getRawParameterValue (ParamID::duckCurve)->load());
+            const bool band = apvts.getRawParameterValue (ParamID::duckBand)->load() > 0.5f;
+            auto mark = [] (TextButton& b, bool on)
+            {
+                if ((bool) b.getProperties().getWithDefault ("active", false) != on) { b.getProperties().set ("active", on); b.repaint(); }
+            };
+            mark (modeBtn[0], ! sync); mark (modeBtn[1], sync);
+            for (int i = 0; i < 4; ++i) { mark (lenBtn[i], i == len); mark (curveBtn[i], i == curve); }
+            mark (bandBtn, band);
+            for (auto* c : std::initializer_list<Component*> { &thresh, &release, &scBar, &labels[1], &labels[2], &labels[7] }) c->setVisible (! sync);
+            for (auto* c : std::initializer_list<Component*> { &shift, &curveView, &labels[3], &labels[5], &labels[6] }) c->setVisible (sync);
+            for (int i = 0; i < 4; ++i) { lenBtn[i].setVisible (sync); curveBtn[i].setVisible (sync); }
+            bandHz.setEnabled (band);
+            bandHz.setAlpha (band ? 1.0f : 0.45f);
+            if (sync) curveView.repaint(); else scBar.repaint();
+        }
+
+        void prepLabel (Label& lb, const String& text)
+        {
+            lb.setText (text, dontSendNotification);
+            lb.setFont (gainFont (th, 10.5f, true));
+            lb.setColour (Label::textColourId, th.textDim);
+            lb.setInterceptsMouseClicks (false, false);
+            addAndMakeVisible (lb);
+        }
+
+        AudioProcessorValueTreeState& apvts;
         const GainColours::Theme& th;
-        Slider sliders[3];
-        Label labels[3];
-        std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> att[3];
+        TextButton modeBtn[2], lenBtn[4], curveBtn[4], bandBtn;
+        Slider depth, thresh, release, shift, bandHz;
+        Label labels[8];
+        CurveView curveView;
+        SidechainBar scBar;
+        std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> att[5];
     };
 }
 
 void GainEditor::showDuckPanel()
 {
-    auto panel = std::make_unique<DuckPanel> (processor.apvts, lnf, *th);
+    auto panel = std::make_unique<DuckPanel> (processor.apvts, processor.getEngine(), lnf, *th);
     CallOutBox::launchAsynchronously (std::move (panel), localAreaToGlobal (duckBtn.getBounds()), nullptr);
 }
 
