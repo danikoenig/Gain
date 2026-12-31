@@ -262,6 +262,14 @@ int main()
         int diff = 0; for (size_t i = 0; i < in.size(); ++i) if (in[i] != out[i]) ++diff;
         CHECK (diff == 0, "duck off: sidechain ignored, bit-identical");
     }
+    { // Aus, aber Sidechain-Modus: Pegel wird trotzdem gemessen (Schwelle einstellen), Ausgang unveraendert
+        GainEngine e; e.prepare (fs); GainParams q; q.dcFilter = false; q.duck = false; q.duckMode = 0;
+        auto in = sine (fs, 200, 0.2, 48000);
+        std::vector<float> sc (48000, 0.5f);
+        auto out = runSc (e, in, sc, q);
+        int diff = 0; for (size_t i = 0; i < in.size(); ++i) if (in[i] != out[i]) ++diff;
+        CHECK (diff == 0 && std::abs (e.scLevelDb.load() + 6.02f) < 0.3f && e.duckGrDb.load() == 0.0f, "duck off: sidechain level still metered, output untouched");
+    }
     { // Unter der Schwelle passiert nichts
         GainEngine e; e.prepare (fs); GainParams q; q.duckMode = 0; q.duck = true; q.duckThreshDb = -20.0f; q.dcFilter = false;
         auto in = sine (fs, 200, 0.2, 48000);

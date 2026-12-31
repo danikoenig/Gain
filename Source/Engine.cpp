@@ -154,7 +154,8 @@ void GainEngine::process (float* const* data, int numCh, int n, const GainParams
 
     // Ducking: Release als Zeitkonstante, Schwelle und Tiefe
     const bool syncMode = p.duckMode == 1;
-    const bool duckOn = p.duck && ! syncMode && sc != nullptr && numSc > 0;
+    const bool scLive = ! syncMode && sc != nullptr && numSc > 0;   // Sidechain-Pegel wird auch bei ausgeschaltetem Duck gemessen (zum Einstellen der Schwelle)
+    const bool duckOn = p.duck && scLive;
     const bool syncOn = p.duck && syncMode && p.hostValid && p.hostPlaying;
     const double lenBeats = std::max (0.25, (double) p.duckLenBeats);
     const double beatsPerSample = p.hostBpm / (60.0 * fs);
@@ -165,14 +166,13 @@ void GainEngine::process (float* const* data, int numCh, int n, const GainParams
     const float depth = std::max (0.0f, std::min (40.0f, p.duckDepthDb));
     const float kDuckRel = (float) (1.0 - std::exp (-1.0 / (0.001 * std::max (5.0f, p.duckReleaseMs) * fs)));
     const float thr = p.duckThreshDb, kneeDb = 6.0f;
-    if (! p.duck) duckEnv = 0.0f;   // Detektor frisch, wenn man Ducking wieder einschaltet
     float grMax = 0.0f;
 
     for (int i = 0; i < n; ++i)
     {
         // Detektor am Sidechain
         float det = 0.0f;
-        if (duckOn)
+        if (scLive)
             for (int c = 0; c < numSc; ++c)
             {
                 const float v = std::abs (sc[c][i]);
@@ -279,7 +279,7 @@ void GainEngine::process (float* const* data, int numCh, int n, const GainParams
 
     duckGrDb = grMax;
     duckPhase = lastPhase;
-    scLevelDb = duckOn ? GainDSP::toDb (duckEnv) : -100.0f;
+    scLevelDb = scLive ? GainDSP::toDb (duckEnv) : -100.0f;
 
     // Anzeigen
     double ms = 0.0;

@@ -41,7 +41,7 @@ CONTENT = {
     ("PEAK LIMIT", "The gain is limited so the true peak stays below -3 dBFS. The average level then stays under the target. It happens with very peaky material such as drum loops."),
   ]),
   ("#35d0e0", "DUCK", [
-    ("DUCK", "Click the DUCK pill to switch ducking on or off. Right-click it (or Alt-click) to open the settings window. It is off by default."),
+    ("DUCK", "Click the DUCK pill to open the duck settings. The DUCK ON / OFF switch is at the top of that window. Ducking is off by default."),
     ("Mode: SYNC", "No routing needed. A ducking curve runs in time with the host tempo and lowers the volume on every beat. LENGTH sets the cycle: 1/8, 1/4 (the standard for dance music), 1/2 or 1/1. Needs a host that sends the tempo and position (not available in the standalone app)."),
     ("Mode: SIDECHAIN", "Route a kick (or any sound) to the sidechain input of Gain. While it is above THRESHOLD the volume is lowered by DEPTH, then it comes back with RELEASE. No latency. A small bar shows the sidechain level with a line for the threshold."),
     ("CURVE", "Four shapes for SYNC: Classic, Smooth (slow rise, good for sub bass), Pump (quick return) and Linear. Drag in the curve picture left and right to set how long the ducking lasts (SLOPE). Double-click resets it. SHIFT moves the curve against the beat for groove. A line runs over the curve and shows where you are in the bar."),
@@ -62,7 +62,7 @@ CONTENT = {
  ],
  "extras": [
   {"title": "Themes",
-   "text": "Click the header (the GAIN title) to choose the look. The choice is saved with the project.",
+   "text": "Click the three lines at the top right to choose the look. The choice is saved with the project.",
    "rows": [
      ("Init", "The original look, same as the other plugins, with the orange frame."),
      ("Light Gray", "All greys, display areas darker, buttons lighter."),
@@ -81,7 +81,7 @@ CONTENT = {
  ],
  "tips": [
    "Gain measures RMS (the average level), not the loudest peak. Use True Peak to check headroom.",
-   "A DC filter (5 Hz) is on by default. Click the header and choose DC filter to switch it off.",
+   "A DC filter (5 Hz) is on by default. Click the three lines at the top right and choose DC filter to switch it off.",
    "All settings can be automated. The sweet spot and the theme are saved with the project.",
    "You can resize the window. It keeps its shape.",
  ],
@@ -119,7 +119,7 @@ CONTENT = {
     ("PEAK LIMIT", "Der Gain wird begrenzt, damit der True Peak unter -3 dBFS bleibt. Der durchschnittliche Pegel bleibt dann unter dem Ziel. Das passiert bei sehr spitzem Material wie Drum-Loops."),
   ]),
   ("#35d0e0", "DUCK", [
-    ("DUCK", "Klick auf die DUCK-Taste schaltet das Ducking ein oder aus. Rechtsklick (oder Alt-Klick) öffnet das Einstellungsfenster. Standardmässig ist es aus."),
+    ("DUCK", "Klick auf die DUCK-Taste öffnet die Duck-Einstellungen. Der Schalter DUCK ON / OFF steht oben in diesem Fenster. Standardmässig ist Ducking aus."),
     ("Modus: SYNC", "Kein Routing nötig. Eine Ducking-Kurve läuft im Tempo des Hosts und senkt die Lautstärke auf jedem Schlag ab. LENGTH legt den Zyklus fest: 1/8, 1/4 (Standard in der Dance Music), 1/2 oder 1/1. Braucht einen Host, der Tempo und Position liefert (in der Standalone-App nicht möglich)."),
     ("Modus: SIDECHAIN", "Leite einen Kick (oder einen anderen Sound) an den Sidechain-Eingang von Gain. Solange er über dem THRESHOLD liegt, wird die Lautstärke um DEPTH abgesenkt und kommt dann mit RELEASE zurück. Keine Latenz. Ein kleiner Balken zeigt den Sidechain-Pegel mit einer Linie für den Threshold."),
     ("CURVE", "Vier Formen für SYNC: Classic, Smooth (langsamer Anstieg, gut für Sub-Bass), Pump (schnell zurück) und Linear. Im Kurvenbild nach links und rechts ziehen, um die Dauer der Absenkung einzustellen (SLOPE). Doppelklick setzt zurück. SHIFT verschiebt die Kurve gegen den Beat für den Groove. Ein Strich läuft über die Kurve und zeigt, wo du im Takt bist."),
@@ -140,7 +140,7 @@ CONTENT = {
  ],
  "extras": [
   {"title": "Themes",
-   "text": "Klick auf die Kopfzeile (den Titel GAIN), um das Aussehen zu wählen. Die Wahl wird mit dem Projekt gespeichert.",
+   "text": "Klick auf die drei Striche oben rechts, um das Aussehen zu wählen. Die Wahl wird mit dem Projekt gespeichert.",
    "rows": [
      ("Init", "Das Original, gleich wie bei den anderen Plugins, mit dem orangen Rahmen."),
      ("Light Gray", "Alles in Grau, Anzeigeflächen dunkler, Buttons heller."),
@@ -159,7 +159,7 @@ CONTENT = {
  ],
  "tips": [
    "Gain misst RMS (den durchschnittlichen Pegel), nicht die lauteste Spitze. Mit True Peak prüfst du den Headroom.",
-   "Ein DC-Filter (5 Hz) ist standardmässig an. Klick auf die Kopfzeile und DC filter wählen, um ihn auszuschalten.",
+   "Ein DC-Filter (5 Hz) ist standardmässig an. Klick auf die drei Striche oben rechts und DC filter wählen, um ihn auszuschalten.",
    "Alle Einstellungen lassen sich automatisieren. Sweet Spot und Theme werden mit dem Projekt gespeichert.",
    "Das Fenster lässt sich in der Grösse ändern und behält seine Form.",
  ],

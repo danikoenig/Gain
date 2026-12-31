@@ -72,22 +72,16 @@ GainEditor::GainEditor (GainProcessor& p) : AudioProcessorEditor (&p), processor
     addAndMakeVisible (highBtn);
     addAndMakeVisible (calBtn);
 
-    // Ducking: Klick schaltet ein/aus, Rechtsklick (oder Alt-Klick) oeffnet Depth / Threshold / Release
+    // Ducking: Klick oeffnet die Einstellungen, Ein/Aus steht oben im Fenster
     duckBtn.getProperties().set ("pill", true);
     duckBtn.setTooltip ("Duck: lowers the volume in time with the host tempo (Sync) or when the sidechain input is loud (Sidechain). "
-                        "Right-click for the settings");
-    duckBtn.onClick = [this]
-    {
-        if (ModifierKeys::currentModifiers.isPopupMenu() || ModifierKeys::currentModifiers.isAltDown()) { showDuckPanel(); return; }
-        if (auto* par = processor.apvts.getParameter (ParamID::duck))
-        {
-            par->beginChangeGesture();
-            par->setValueNotifyingHost (par->getValue() > 0.5f ? 0.0f : 1.0f);
-            par->endChangeGesture();
-        }
-    };
-    duckBtn.addMouseListener (this, false);
+                        "Click for the settings, switch it on and off there");
+    duckBtn.onClick = [this] { showDuckPanel(); };
     addAndMakeVisible (duckBtn);
+
+    menuBtn.setTooltip ("Theme and signal settings");
+    menuBtn.onClick = [this] { showThemeMenu(); };
+    addAndMakeVisible (menuBtn);
 
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio ((double) designW / (double) designH);
@@ -102,6 +96,15 @@ GainEditor::~GainEditor()
     setLookAndFeel (nullptr);
 }
 
+void MenuButton::paintButton (Graphics& g, bool over, bool down)
+{
+    g.setColour ((over || down) ? hoverColour : lineColour);
+    const auto r = getLocalBounds().toFloat().reduced (5.0f, 0.0f);
+    const float lw = jmax (2.0f, getHeight() * 0.09f), gap = getHeight() * 0.25f, cy = getHeight() * 0.5f;
+    for (int i = -1; i <= 1; ++i)
+        g.fillRoundedRectangle (r.getX(), cy + i * gap - lw * 0.5f, r.getWidth(), lw, lw * 0.5f);
+}
+
 void GainEditor::applyTheme (int index)
 {
     themeIndex = index;
@@ -109,6 +112,7 @@ void GainEditor::applyTheme (int index)
     lnf.setTheme (th);
     meter.setTheme (th);
     tint = th->blue;
+    menuBtn.lineColour = th->textDim; menuBtn.hoverColour = th->text;
     slowDb = -200.0f;
     sendLookAndFeelChange();   // Textfeld des Knobs neu aufbauen
     resized();
@@ -128,7 +132,7 @@ void GainEditor::showThemeMenu()
     m.addSectionHeader ("Signal");
     m.addItem (1000, "DC filter (5 Hz)", true, dcOn);
 
-    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (R (110, 10, 140, 48))).withMinimumWidth (180),
+    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (menuBtn.getBounds())).withMinimumWidth (180),
                      [safe = Component::SafePointer<GainEditor> (this)] (int result)
     {
         if (safe == nullptr || result <= 0) return;
@@ -149,13 +153,6 @@ void GainEditor::showThemeMenu()
             par->endChangeGesture();
         }
     });
-}
-
-void GainEditor::mouseDown (const MouseEvent& e)
-{
-    if (e.originalComponent == &duckBtn && e.mods.isPopupMenu()) { showDuckPanel(); return; }
-    // Klick (links oder rechts) auf die Kopfzeile: Theme waehlen, Menue direkt unter dem Titel
-    if (e.position.y < 72.0f * scale) showThemeMenu();
 }
 
 namespace
@@ -286,6 +283,8 @@ namespace
                 prepLabel (labels[i], name);
             };
 
+            prepButton (onBtn, "");
+            onBtn.onClick = [this] { setParamValue (apvts, ParamID::duck, apvts.getRawParameterValue (ParamID::duck)->load() > 0.5f ? 0.0f : 1.0f); refresh(); };
             prepButton (modeBtn[0], "SIDECHAIN");
             prepButton (modeBtn[1], "SYNC");
             for (int i = 0; i < 2; ++i)
@@ -319,7 +318,7 @@ namespace
             addAndMakeVisible (curveView);
             addAndMakeVisible (scBar);
 
-            setSize (332, 298);
+            setSize (332, 334);
             refresh();
             startTimerHz (30);
         }
@@ -330,6 +329,8 @@ namespace
         void resized() override
         {
             auto r = getLocalBounds().reduced (12, 10);
+            onBtn.setBounds (r.removeFromTop (26));
+            r.removeFromTop (10);
             auto row = r.removeFromTop (26);
             modeBtn[0].setBounds (row.removeFromLeft (row.getWidth() / 2 - 3));
             row.removeFromLeft (6);
@@ -386,6 +387,9 @@ namespace
             {
                 if ((bool) b.getProperties().getWithDefault ("active", false) != on) { b.getProperties().set ("active", on); b.repaint(); }
             };
+            const bool on = apvts.getRawParameterValue (ParamID::duck)->load() > 0.5f;
+            if (onBtn.getButtonText() != (on ? "DUCK  ON" : "DUCK  OFF")) onBtn.setButtonText (on ? "DUCK  ON" : "DUCK  OFF");
+            mark (onBtn, on);
             mark (modeBtn[0], ! sync); mark (modeBtn[1], sync);
             for (int i = 0; i < 4; ++i) { mark (lenBtn[i], i == len); mark (curveBtn[i], i == curve); }
             mark (bandBtn, band);
@@ -408,7 +412,7 @@ namespace
 
         AudioProcessorValueTreeState& apvts;
         const GainColours::Theme& th;
-        TextButton modeBtn[2], lenBtn[4], curveBtn[4], bandBtn;
+        TextButton onBtn, modeBtn[2], lenBtn[4], curveBtn[4], bandBtn;
         Slider depth, thresh, release, shift, bandHz;
         Label labels[8];
         CurveView curveView;
@@ -447,6 +451,7 @@ void GainEditor::resized()
     gainKnob.setTextBoxStyle (Slider::TextBoxBelow, false, roundToInt (120 * scale), roundToInt (24 * scale));
     meter.setBounds (R (268, 84, 76, 276));
     duckBtn.setBounds (R (16, 322, 62, 26));
+    menuBtn.setBounds (R (316, 14, 30, 26));
 
     monoBtn.setBounds (R (16, 392, 76, 44));
     lowBtn.setBounds  (R (100, 392, 76, 44));

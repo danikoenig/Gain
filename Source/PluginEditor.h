@@ -4,6 +4,15 @@
 #include "Look.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
+// Drei-Striche-Schaltflaeche oben rechts (Theme und Signal)
+class MenuButton : public juce::Button
+{
+public:
+    MenuButton() : juce::Button ("menu") { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+    juce::Colour lineColour { juce::Colours::grey }, hoverColour { juce::Colours::white };
+};
+
 class GainEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -12,7 +21,6 @@ public:
 
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override;
     void resized() override;
 
 private:
@@ -34,6 +42,7 @@ private:
     juce::TextButton monoBtn, lowBtn, highBtn, calBtn { "CALIBRATE" };
     juce::TextButton duckBtn { "DUCK" };
     float duckFrac = 0.0f;
+    MenuButton menuBtn;
 
     using SA = juce::AudioProcessorValueTreeState::SliderAttachment;
     std::unique_ptr<SA> gainAtt;

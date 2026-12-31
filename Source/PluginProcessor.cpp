@@ -152,8 +152,6 @@ void GainProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer&)
         scCh = scBuf.getNumChannels();
         if (scCh > 0) scPtrs = scBuf.getArrayOfReadPointers();
     }
-    if (! p.duck) { scPtrs = nullptr; scCh = 0; }
-
     engine.process (buffer.getArrayOfWritePointers(), jmin (buffer.getNumChannels(), mainIn),
                     buffer.getNumSamples(), p, scPtrs, scCh);
 
